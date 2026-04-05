@@ -1,0 +1,69 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      APP_PORT: ${APP_PORT:-8080}
+      DB_HOST: postgres
+      DB_PORT: ${DB_PORT:-5432}
+      DB_NAME: ${DB_NAME:-project_flow}
+      DB_USER: ${DB_USER:-project_flow}
+      DB_PASSWORD: ${DB_PASSWORD:-project_flow}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_started
+      mailhog:
+        condition: service_started
+    ports:
+      - "${APP_PORT:-8080}:8080"
+
+  migrate:
+    image: migrate/migrate:v4.18.3
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./migrations:/migrations:ro
+    command:
+      [
+        "-path",
+        "/migrations",
+        "-database",
+        "postgres://${DB_USER:-project_flow}:${DB_PASSWORD:-project_flow}@postgres:${DB_PORT:-5432}/${DB_NAME:-project_flow}?sslmode=disable",
+        "up"
+      ]
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${DB_NAME:-project_flow}
+      POSTGRES_USER: ${DB_USER:-project_flow}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-project_flow}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-project_flow} -d ${DB_NAME:-project_flow}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  rabbitmq:
+    image: rabbitmq:4-management
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+
+  mailhog:
+    image: mailhog/mailhog:v1.0.1
+    platform: linux/amd64
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+
+volumes:
+  postgres_data:
